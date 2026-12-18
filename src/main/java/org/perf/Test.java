@@ -342,7 +342,6 @@ public class Test implements Receiver {
 
             Arrays.stream(invokers).forEach(CacheInvoker::cancel);
             for(Thread t: threads) {
-                // t.interrupt();
                 try {
                     t.join(100);
                 }
@@ -351,7 +350,7 @@ public class Test implements Receiver {
             }
 
             long t=System.currentTimeMillis() - start;
-            System.out.println("\ndone (in " + t + " ms)\n");
+            System.out.printf("\ndone (in %s)\n", Util.printTime(t, TimeUnit.MILLISECONDS));
             int num_reads=0, num_writes=0;
             for(CacheInvoker ci: invokers) {
                 num_reads+=ci.reads();
@@ -387,7 +386,8 @@ public class Test implements Receiver {
                                   printTime(put_avg.getMinValue(), NANOSECONDS),
                                   printTime(put_avg.getMean(), NANOSECONDS),
                                   printTime(put_avg.getMaxValueAsDouble(), NANOSECONDS));
-            Results result=new Results(num_reads, num_writes, t, get_avg, put_avg);
+            String addr=cache.getLocalAddress() != null? cache.getLocalAddress().toString() : "n/a";
+            Results result=new Results(addr, num_reads, num_writes, t, get_avg, put_avg);
             send(sender, Type.RESULTS, result);
         }
         catch(Throwable t) {
@@ -575,22 +575,22 @@ public class Test implements Receiver {
             return;
         }
 
-        boolean stable = true;
+        boolean stable=true;
 
         // wait for time_secs seconds doubled
         boolean all_results=results.waitForAllResponses(time_secs * 1000 * 2L);
         if(!all_results)
             System.err.printf("did not receive all results: missing results from %s\n", results.getMissing());
 
-        stable &= all_results;
+        stable=stable && all_results;
 
         long total_reqs=0, total_time=0, longest_time=0;
         Histogram get_avg=null, put_avg=null;
-        StringBuilder sb = new StringBuilder();
+        StringBuilder sb=new StringBuilder();
         sb.append("\n======================= Results: ===========================").append(System.lineSeparator());
-        for(Map.Entry<Address,Results>  entry: results.getResults().entrySet()) {
-            Address mbr=entry.getKey();
+        for(Map.Entry<Address,Results> entry: results.getResults().entrySet()) {
             Results result=entry.getValue();
+            Object mbr=result.member;
             if(result != null) {
                 total_reqs+=result.num_gets + result.num_puts;
                 total_time+=result.time;
@@ -616,8 +616,8 @@ public class Test implements Receiver {
                 reqs_sec_node, Util.printBytes(throughput), reqs_sec_cluster,
                 print(get_avg, print_details), print(put_avg, print_details));
         sb.append("\033[1m").append(summary).append("\033[0m").append(System.lineSeparator());
-        String result = sb.toString();
-        System.out.println(result);
+        String result=sb.toString();
+        System.out.printf("%s\n", result);
         if(batch_mode && write_results) {
             Map<String,Object> map=envMap();
             map.put("stable_run", Boolean.toString(stable));
@@ -1031,12 +1031,14 @@ public class Test implements Receiver {
 
 
     public static class Results implements Streamable {
+        protected String    member;
         protected long      num_gets, num_puts, time; // ms
         protected Histogram get_avg, put_avg;
 
         public Results() {}
 
-        public Results(long num_gets, long num_puts, long time, Histogram get_avg, Histogram put_avg) {
+        public Results(String member, long num_gets, long num_puts, long time, Histogram get_avg, Histogram put_avg) {
+            this.member=member;
             this.num_gets=num_gets;
             this.num_puts=num_puts;
             this.time=time;
@@ -1045,6 +1047,7 @@ public class Test implements Receiver {
         }
 
         public void writeTo(DataOutput out) throws IOException {
+            Util.writeString(member, out);
             out.writeLong(num_gets);
             out.writeLong(num_puts);
             out.writeLong(time);
@@ -1052,7 +1055,8 @@ public class Test implements Receiver {
             write(put_avg, out);
         }
 
-        public void readFrom(DataInput in) throws IOException {
+        public void readFrom(DataInput in) throws IOException, ClassNotFoundException {
+            member=Util.readString(in);
             num_gets=in.readLong();
             num_puts=in.readLong();
             time=in.readLong();
