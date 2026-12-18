@@ -848,7 +848,7 @@ public class Test implements Receiver {
 
     protected void printCacheSize() {
         int size=cache.size();
-        System.out.println("-- cache has " + size + " elements");
+        System.out.printf("-- cache has %,d elements\n", size);
     }
 
     protected void clearCache() {
